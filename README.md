@@ -44,3 +44,20 @@ ansible-galaxy collection install pirafrank.poof
         name: pirafrank/vault-conductor
         state: latest
 ```
+
+## Development
+
+Install `ansible-dev-tools` and `molecule-plugins[docker]`; Docker must be running.
+Build and install the local collection before linting so its module resolves:
+
+```bash
+ansible-galaxy collection build --force
+ansible-galaxy collection install pirafrank-poof-1.0.0.tar.gz --force
+python -m unittest discover -s tests/unit -v
+ansible-lint
+cd extensions
+molecule test
+```
+
+Set `MOLECULE_DISTRO` and `MOLECULE_IMAGE` to select another test image.
+Set `GITHUB_TOKEN` to avoid GitHub API rate limits during integration tests.

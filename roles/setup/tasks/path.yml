@@ -17,7 +17,9 @@
 - name: Re-evaluate shell profile files
   ansible.builtin.stat:
     path: "{{ item }}"
-  loop: "{{ poof_shell_profiles }}"
+  loop: >-
+    {{ poof_shell_profiles if (poof_profile_stats.results | selectattr('stat.exists', 'equalto', true) | list | length) > 0
+       else (poof_shell_profiles + [ansible_env.HOME ~ '/.bashrc']) | unique }}
   register: poof_profile_stats_final
 
 - name: Add poof bin directories to existing shell profiles

@@ -4,7 +4,7 @@ Installs [poof](https://github.com/pirafrank/poof), configures the user's `PATH`
 
 ## Requirements
 
-- Target host with `curl` and POSIX shell (`/bin/sh` or `/bin/bash`).
+- Target host with `curl`, `tar`, and Bash.
 - Python 3 on the target host (for the bundled `pirafrank.poof.poof` module).
 - Runs in userspace (`become: false`).
 
@@ -13,8 +13,9 @@ Installs [poof](https://github.com/pirafrank/poof), configures the user's `PATH`
 | Variable | Default | Description |
 |---|---|---|
 | `poof_local_bin_dir` | `~/.local/bin` | Directory where the `poof` binary is installed. |
-| `poof_data_bin_dir` | `~/.local/share/poof/bin` | Directory where `poof` shims/binaries are linked. |
+| `poof_data_bin_dir` | Platform data directory + `/poof/bin` | Directory where `poof` shims/binaries are linked. |
 | `poof_executable` | `{{ poof_local_bin_dir }}/poof` | Full path to the `poof` executable. |
+| `poof_install_script_url` | Official installer on GitHub | Installer URL; downloaded only for installation or an explicit self-update. |
 | `poof_self_update` | `false` | Whether to update `poof` itself if already installed. |
 | `poof_configure_path` | `true` | Add `poof` bin directories to existing shell profiles. |
 | `poof_shell_profiles` | `[~/.bashrc, ~/.zshrc]` | Shell profiles checked and updated when present. |
@@ -47,3 +48,16 @@ Installs [poof](https://github.com/pirafrank/poof), configures the user's `PATH`
 - `poof_install` — Only install/update `poof` itself.
 - `poof_path` — Only configure shell `PATH` entries.
 - `poof_packages` — Only install, upgrade, or remove packages in `poof_packages`.
+
+Poof 0.6 or later is required for package management. Pinned tags such as
+`@v1.0.0` are normalized to poof's installed version `1.0.0` for switching and
+removal. `latest` queries GitHub's latest release API and ensures that version
+is installed and active; it also performs this read-only query in check mode.
+Activation is checked using poof's reported data and bin directories and their
+symlinks. The target must be able to reach GitHub over HTTPS.
+
+The installer runs in a temporary home, then copies the binary to
+`poof_executable`, including when that path is customized. With
+`poof_self_update: true`, the installer is rerun and a change is reported only
+when the resulting binary differs. In check mode a requested self-update is
+conservatively reported as changed without downloading a binary.

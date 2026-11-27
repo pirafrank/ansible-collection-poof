@@ -1,7 +1,7 @@
 ---
-- name: Ensure local bin directory exists
+- name: Ensure poof executable directory exists
   ansible.builtin.file:
-    path: "{{ poof_local_bin_dir }}"
+    path: "{{ poof_executable | dirname }}"
     state: directory
     mode: "0755"
 
@@ -10,23 +10,53 @@
     path: "{{ poof_executable }}"
   register: poof_binary_stat
 
-- name: Install poof via official installer script
-  ansible.builtin.shell: |
-    set -euo pipefail
-    curl -fsSL "{{ poof_install_script_url }}" | sh
-  args:
-    executable: /bin/bash
-    creates: "{{ poof_executable }}"
-  environment:
-    GITHUB_TOKEN: "{{ poof_github_token | default(omit, true) }}"
-  when: not poof_binary_stat.stat.exists
-
-- name: Self-update poof if requested
-  ansible.builtin.command: "{{ poof_executable }} update"
-  environment:
-    GITHUB_TOKEN: "{{ poof_github_token | default(omit, true) }}"
-  register: poof_self_update_result
-  changed_when: "'already' not in (poof_self_update_result.stdout | lower)"
+- name: Predict poof installation in check mode
+  ansible.builtin.debug:
+    msg: Poof will be installed or refreshed from the official installer
+  changed_when: true
   when:
-    - poof_binary_stat.stat.exists
-    - poof_self_update | bool
+    - ansible_check_mode
+    - not poof_binary_stat.stat.exists or poof_self_update | bool
+
+- name: Install or refresh poof in userspace
+  when:
+    - not ansible_check_mode
+    - not poof_binary_stat.stat.exists or poof_self_update | bool
+  block:
+    - name: Create temporary installer home
+      ansible.builtin.tempfile:
+        state: directory
+        prefix: poof-install-
+      register: poof_installer_home
+      changed_when: false
+
+    - name: Download official installer
+      ansible.builtin.get_url:
+        url: "{{ poof_install_script_url }}"
+        dest: "{{ poof_installer_home.path }}/install.sh"
+        mode: "0600"
+      changed_when: false
+
+    - name: Run installer in temporary home
+      ansible.builtin.command:
+        argv:
+          - /bin/sh
+          - "{{ poof_installer_home.path }}/install.sh"
+      environment:
+        HOME: "{{ poof_installer_home.path }}"
+        GITHUB_TOKEN: "{{ poof_github_token | default('', true) }}"
+      changed_when: false
+
+    - name: Copy poof to configured executable path
+      ansible.builtin.copy:
+        src: "{{ poof_installer_home.path }}/.local/bin/poof"
+        dest: "{{ poof_executable }}"
+        remote_src: true
+        mode: "0755"
+  always:
+    - name: Remove temporary installer home
+      ansible.builtin.file:
+        path: "{{ poof_installer_home.path }}"
+        state: absent
+      when: poof_installer_home.path is defined
+      changed_when: false

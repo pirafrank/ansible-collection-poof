@@ -6,8 +6,6 @@ readme: README.md
 authors:
   - Francesco Pira (https://github.com/pirafrank)
 description: Manage userspace GitHub release binaries without root using poof.
-license:
-  - MIT
 license_file: LICENSE
 tags:
   - tools
@@ -27,3 +25,5 @@ build_ignore:
   - .gitignore
   - extensions
   - "*.tar.gz"
+  - agent_verification_prompt_for_ansible_collection_poof.md
+  - tests

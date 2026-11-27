@@ -76,271 +76,145 @@ stderr:
   returned: when a command is executed
 '''
 
+import json
 import os
 import re
+
 from ansible.module_utils.basic import AnsibleModule
+from ansible.module_utils.urls import fetch_url
+
+
+def normalize_version(version):
+    return version[1:] if version.startswith('v') else version
 
 
 def parse_package_spec(spec):
-    if '@' in spec:
-        repo, version = spec.split('@', 1)
-        return repo.strip(), version.strip()
-    return spec.strip(), None
+    repo, separator, tag = spec.strip().partition('@')
+    if not re.fullmatch(r'[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+', repo):
+        raise ValueError('Expected owner/repo or owner/repo@tag')
+    if separator and (not tag or tag in ('.', '..') or re.search(r'[/\\\s@]', tag)):
+        raise ValueError('Tag must be a nonempty single path component')
+    return repo, tag if separator else None
 
 
 def parse_poof_list(stdout):
     installed = {}
-    for raw_line in stdout.splitlines():
-        line = raw_line.strip()
-        if not line or line.startswith(('NAME', 'REPO', '---', '===')):
-            continue
-
-        repo_match = re.search(r'([A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+)', line)
-        if not repo_match:
-            continue
-
-        repo = repo_match.group(1)
-        rest = line[repo_match.end():].strip()
-
-        versions = []
-        active = None
-        for token in re.split(r'[\s,]+', rest):
-            cleaned = token.strip('()*[]')
-            if not cleaned or cleaned.lower() in ('installed', 'active', 'current', '->'):
-                continue
-            if token.startswith('*') or '(active)' in token.lower() or '(current)' in token.lower():
-                active = cleaned
-            versions.append(cleaned)
-
-        if repo not in installed:
-            installed[repo] = {'versions': [], 'active': None}
-
-        installed[repo]['versions'].extend(versions)
-        if active:
-            installed[repo]['active'] = active
-
+    for line in stdout.splitlines():
+        match = re.match(r'^\s*([A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+)\s+(.+?)\s*$', line)
+        if match:
+            installed[match.group(1)] = [normalize_version(v.strip()) for v in match.group(2).split(',')]
     return installed
 
 
-def detect_upgrade_command(module, poof_bin, env):
-    rc, out, err = module.run_command([poof_bin, '--help'], environ_update=env)
-    help_text = f"{out}\n{err}".lower()
-
-    subcmd = None
-    for candidate in ('update', 'upgrade'):
-        if re.search(rf'\b{candidate}\b', help_text):
-            subcmd = candidate
-            break
-
-    if not subcmd:
-        return None, None
-
-    rc_sub, sub_out, sub_err = module.run_command([poof_bin, subcmd, '--help'], environ_update=env)
-    sub_help = f"{sub_out}\n{sub_err}".lower()
-
-    dry_flag = None
-    for flag in ('--check', '--dry-run'):
-        if flag in sub_help:
-            dry_flag = flag
-            break
-
-    return subcmd, dry_flag
+def command(module, binary, args, env):
+    rc, out, err = module.run_command([binary] + args, environ_update=env)
+    if rc:
+        module.fail_json(msg='poof command failed', cmd=[binary] + args, rc=rc, stdout=out, stderr=err)
+    return out, err
 
 
-def query_installed(module, poof_bin, env):
-    rc, list_out, list_err = module.run_command([poof_bin, 'list'], environ_update=env)
-    if rc != 0:
-        module.fail_json(
-            msg=f"Failed to query installed packages via '{poof_bin} list'",
-            rc=rc,
-            stdout=list_out,
-            stderr=list_err
-        )
-    return parse_poof_list(list_out)
+def query_installed(module, binary, env):
+    out, _ = command(module, binary, ['list'], env)
+    return parse_poof_list(out)
+
+
+def query_directories(module, binary, env):
+    out, _ = command(module, binary, ['info'], env)
+    directories = {}
+    for key, label in (('data', 'Data dir'), ('bin', 'Bin dir')):
+        match = re.search(r'^\s*' + label + r'\s*:\s*(.+)$', out, re.MULTILINE)
+        if not match:
+            module.fail_json(msg='Cannot determine poof directories from poof info')
+        directories[key] = match.group(1).strip()
+    return directories
+
+
+def version_active(directories, repo, version):
+    nest = os.path.join(directories['data'], 'github.com', repo, version)
+    binaries = []
+    for root, _, files in os.walk(nest):
+        for name in files:
+            path = os.path.join(root, name)
+            if not os.path.islink(path) and os.access(path, os.X_OK):
+                binaries.append(path)
+    return bool(binaries) and all(
+        os.path.islink(os.path.join(directories['bin'], os.path.basename(path))) and
+        os.path.realpath(os.path.join(directories['bin'], os.path.basename(path))) == os.path.realpath(path)
+        for path in binaries
+    )
+
+
+def latest_tag(module, repo, token):
+    headers = {'Accept': 'application/vnd.github+json'}
+    if token:
+        headers['Authorization'] = 'Bearer ' + token
+    response, info = fetch_url(module, 'https://api.github.com/repos/' + repo + '/releases/latest',
+                               headers=headers, timeout=30)
+    if info['status'] != 200:
+        module.fail_json(msg='Cannot query latest GitHub release', status=info['status'])
+    try:
+        tag = json.loads(response.read())['tag_name']
+        parse_package_spec(repo + '@' + tag)
+        return tag
+    except (ValueError, KeyError, TypeError):
+        module.fail_json(msg='Invalid latest GitHub release response')
+    finally:
+        response.close()
 
 
 def run_module():
-    module_args = dict(
-        name=dict(type='str', required=True),
-        state=dict(type='str', default='present', choices=['present', 'latest', 'absent']),
-        executable=dict(type='path', default='poof'),
-        github_token=dict(type='str', required=False, no_log=True),
-    )
-
-    result = dict(
-        changed=False,
-        stdout='',
-        stderr='',
-    )
-
     module = AnsibleModule(
-        argument_spec=module_args,
-        supports_check_mode=True
+        argument_spec=dict(
+            name=dict(type='str', required=True),
+            state=dict(type='str', default='present', choices=['present', 'latest', 'absent']),
+            executable=dict(type='path', default='poof'),
+            github_token=dict(type='str', no_log=True),
+        ), supports_check_mode=True,
     )
-
-    name = module.params['name']
+    result = dict(changed=False, stdout='', stderr='')
+    try:
+        repo, tag = parse_package_spec(module.params['name'])
+    except ValueError as error:
+        module.fail_json(msg=str(error))
     state = module.params['state']
-    executable = module.params['executable']
-    github_token = module.params['github_token']
-
-    repo, requested_version = parse_package_spec(name)
-
-    if state == 'latest' and requested_version:
-        module.fail_json(
-            msg=f"Cannot combine state='latest' with a pinned version ('{name}'). Pass '{repo}' without '@{requested_version}'."
-        )
-
-    poof_bin = module.get_bin_path(
-        executable,
-        required=True,
-        opt_dirs=[
-            os.path.expanduser('~/.local/bin'),
-            os.path.expanduser('~/.local/share/poof/bin'),
-        ]
-    )
-
-    env = os.environ.copy()
-    if github_token:
-        env['GITHUB_TOKEN'] = github_token
-
-    installed = query_installed(module, poof_bin, env)
-    pkg_info = installed.get(repo)
-
-    if state == 'present':
-        if requested_version:
-            already_installed = (
-                pkg_info is not None and
-                requested_version in pkg_info['versions']
-            )
-            already_active = (
-                already_installed and
-                (pkg_info['active'] == requested_version or len(pkg_info['versions']) == 1)
-            )
-
-            if already_installed and already_active:
-                module.exit_json(**result)
-
-            result['changed'] = True
-            if module.check_mode:
-                module.exit_json(**result)
-
-            if not already_installed:
-                rc, out, err = module.run_command(
-                    [poof_bin, 'install', f"{repo}@{requested_version}"],
-                    environ_update=env
-                )
-                result['stdout'] = out
-                result['stderr'] = err
-                if rc != 0:
-                    module.fail_json(msg=f"Failed to install {repo}@{requested_version}", rc=rc, **result)
-
-            rc, use_out, use_err = module.run_command(
-                [poof_bin, 'use', f"{repo}@{requested_version}"],
-                environ_update=env
-            )
-            if rc == 0:
-                result['stdout'] += use_out
-                result['stderr'] += use_err
-
-        else:
-            if pkg_info is not None:
-                module.exit_json(**result)
-
-            result['changed'] = True
-            if module.check_mode:
-                module.exit_json(**result)
-
-            rc, out, err = module.run_command(
-                [poof_bin, 'install', repo],
-                environ_update=env
-            )
-            result['stdout'] = out
-            result['stderr'] = err
-            if rc != 0:
-                module.fail_json(msg=f"Failed to install {repo}", rc=rc, **result)
-
-    elif state == 'latest':
-        if pkg_info is None:
-            result['changed'] = True
-            if module.check_mode:
-                module.exit_json(**result)
-
-            rc, out, err = module.run_command(
-                [poof_bin, 'install', repo],
-                environ_update=env
-            )
-            result['stdout'] = out
-            result['stderr'] = err
-            if rc != 0:
-                module.fail_json(msg=f"Failed to install {repo}", rc=rc, **result)
-
+    if state == 'latest' and tag is not None:
+        module.fail_json(msg="Cannot combine state='latest' with a pinned version")
+    binary = module.get_bin_path(module.params['executable'], required=True, opt_dirs=[
+        os.path.expanduser('~/.local/bin'), os.path.expanduser('~/.local/share/poof/bin')])
+    token = module.params['github_token'] or os.environ.get('GITHUB_TOKEN')
+    env = {'GITHUB_TOKEN': token} if token else {}
+    versions = query_installed(module, binary, env).get(repo, [])
+    if state == 'absent':
+        version = normalize_version(tag) if tag else None
+        result['changed'] = bool(versions) and (version is None or version in versions)
+        if result['changed'] and not module.check_mode:
+            args = ['uninstall', repo, '--yes'] + (['--version', version] if version else ['--all'])
+            result['stdout'], result['stderr'] = command(module, binary, args, env)
+        module.exit_json(**result)
+    if state == 'latest':
+        tag = latest_tag(module, repo, token)
+    elif tag is None and versions:
+        directories = query_directories(module, binary, env)
+        if any(version_active(directories, repo, version) for version in versions):
             module.exit_json(**result)
-
-        subcmd, dry_flag = detect_upgrade_command(module, poof_bin, env)
-        if not subcmd:
-            module.fail_json(
-                msg=f"'{poof_bin}' does not appear to support 'update' or 'upgrade' subcommands."
-            )
-
-        if module.check_mode:
-            if dry_flag:
-                rc, out, err = module.run_command(
-                    [poof_bin, subcmd, dry_flag, repo],
-                    environ_update=env
-                )
-                result['stdout'] = out
-                result['stderr'] = err
-                if rc != 0:
-                    module.fail_json(msg=f"Dry-run {subcmd} failed for {repo}", rc=rc, **result)
-
-                combined = f"{out}\n{err}".lower()
-                up_to_date_markers = ('up to date', 'up-to-date', 'already latest', 'no updates')
-                result['changed'] = not any(marker in combined for marker in up_to_date_markers)
-            else:
-                result['changed'] = True
-
-            module.exit_json(**result)
-
-        before_versions = set(pkg_info['versions'])
-        before_active = pkg_info['active']
-
-        rc, out, err = module.run_command(
-            [poof_bin, subcmd, repo],
-            environ_update=env
-        )
-        result['stdout'] = out
-        result['stderr'] = err
-        if rc != 0:
-            module.fail_json(msg=f"Failed to {subcmd} {repo}", rc=rc, **result)
-
-        after_installed = query_installed(module, poof_bin, env).get(repo, {'versions': [], 'active': None})
-        after_versions = set(after_installed['versions'])
-        after_active = after_installed['active']
-
-        if after_versions != before_versions or after_active != before_active:
-            result['changed'] = True
-
-    elif state == 'absent':
-        if pkg_info is None:
-            module.exit_json(**result)
-
-        if requested_version and requested_version not in pkg_info['versions']:
-            module.exit_json(**result)
-
+        tag = versions[-1]
+    if tag:
+        version = normalize_version(tag)
+        directories = query_directories(module, binary, env)
+        installed = version in versions
+        result['changed'] = not installed or not version_active(directories, repo, version)
+        if result['changed'] and not module.check_mode:
+            if not installed:
+                out, err = command(module, binary, ['install', repo, '--tag', tag], env)
+                result['stdout'] += out
+                result['stderr'] += err
+            out, err = command(module, binary, ['use', repo, version], env)
+            result['stdout'] += out
+            result['stderr'] += err
+    elif not versions:
         result['changed'] = True
-        if module.check_mode:
-            module.exit_json(**result)
-
-        target = f"{repo}@{requested_version}" if requested_version else repo
-        rc, out, err = module.run_command(
-            [poof_bin, 'uninstall', target],
-            environ_update=env
-        )
-        result['stdout'] = out
-        result['stderr'] = err
-        if rc != 0:
-            module.fail_json(msg=f"Failed to uninstall {target}", rc=rc, **result)
-
+        if not module.check_mode:
+            result['stdout'], result['stderr'] = command(module, binary, ['install', repo], env)
     module.exit_json(**result)
 
 

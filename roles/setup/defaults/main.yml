@@ -1,7 +1,9 @@
 ---
 # Installation paths (userspace, no root required)
 poof_local_bin_dir: "{{ ansible_env.HOME }}/.local/bin"
-poof_data_bin_dir: "{{ ansible_env.HOME }}/.local/share/poof/bin"
+poof_data_bin_dir: >-
+  {{ (ansible_env.HOME ~ '/Library/Application Support' if ansible_system == 'Darwin'
+      else ansible_env.XDG_DATA_HOME | default(ansible_env.HOME ~ '/.local/share', true)) ~ '/poof/bin' }}
 poof_executable: "{{ poof_local_bin_dir }}/poof"
 poof_install_script_url: "https://raw.githubusercontent.com/pirafrank/poof/main/install.sh"
 

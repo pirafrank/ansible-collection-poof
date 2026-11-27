@@ -25,18 +25,23 @@ jobs:
         uses: actions/setup-python@v5
         with:
           python-version: "3.12"
-          cache: "pip"
 
       - name: Install ansible-core and ansible-lint
         run: |
           python -m pip install --upgrade pip
           pip install "ansible-core>=2.16,<2.19" ansible-lint
 
+      - name: Build and install collection for module resolution
+        run: |
+          ansible-galaxy collection build
+          ansible-galaxy collection install pirafrank-poof-*.tar.gz --force
+
+      - name: Run module regression tests
+        run: python -m unittest discover -s tests/unit -v
+
       - name: Run ansible-lint
         run: ansible-lint
 
-      - name: Verify collection builds cleanly
-        run: ansible-galaxy collection build
 
   molecule:
     name: Molecule (${{ matrix.distro_name }})
@@ -64,7 +69,6 @@ jobs:
         uses: actions/setup-python@v5
         with:
           python-version: "3.12"
-          cache: "pip"
 
       - name: Install Ansible, Molecule, and Docker driver
         run: |

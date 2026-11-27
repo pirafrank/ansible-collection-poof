@@ -1,19 +1,19 @@
 ---
 - name: Ensure poof binary is installed
-  ansible.builtin.include_tasks: install_poof.yml
+  ansible.builtin.import_tasks: install_poof.yml
   tags:
     - poof
     - poof_install
 
 - name: Configure userspace PATH for poof
-  ansible.builtin.include_tasks: path.yml
+  ansible.builtin.import_tasks: path.yml
   when: poof_configure_path | bool
   tags:
     - poof
     - poof_path
 
 - name: Manage userspace packages via poof
-  ansible.builtin.include_tasks: packages.yml
+  ansible.builtin.import_tasks: packages.yml
   when: poof_packages | length > 0
   tags:
     - poof

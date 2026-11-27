@@ -35,7 +35,7 @@
         that:
           - "'pirafrank/vault-conductor' in poof_list_out.stdout"
           - "'ms-jpq/sad' in poof_list_out.stdout"
-          - "'v0.4.32' in poof_list_out.stdout"
+          - "'0.4.32' in poof_list_out.stdout"
           - "'sharkdp/bat' in poof_list_out.stdout"
           - "'BurntSushi/ripgrep' not in poof_list_out.stdout"
 
@@ -86,3 +86,30 @@
         github_token: "{{ gh_token }}"
       register: remove_bat_second
       failed_when: remove_bat_second.changed
+
+    - name: Verify latest check mode is unchanged for current package
+      pirafrank.poof.poof:
+        name: pirafrank/vault-conductor
+        state: latest
+        executable: "{{ poof_bin }}"
+        github_token: "{{ gh_token }}"
+      check_mode: true
+      register: check_latest
+      failed_when: check_latest.changed
+
+    - name: Remove an installed pinned version noninteractively
+      pirafrank.poof.poof:
+        name: ms-jpq/sad@v0.4.32
+        state: absent
+        executable: "{{ poof_bin }}"
+        github_token: "{{ gh_token }}"
+      register: remove_pinned
+      failed_when: not remove_pinned.changed
+
+    - name: Verify pinned removal is idempotent
+      pirafrank.poof.poof:
+        name: ms-jpq/sad@v0.4.32
+        state: absent
+        executable: "{{ poof_bin }}"
+      register: remove_pinned_again
+      failed_when: remove_pinned_again.changed

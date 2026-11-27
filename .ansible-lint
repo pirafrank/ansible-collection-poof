@@ -2,3 +2,6 @@
 profile: production
 exclude_paths:
   - extensions/molecule/
+# Public collection variables use the collection prefix rather than setup_.
+skip_list:
+  - var-naming[no-role-prefix]

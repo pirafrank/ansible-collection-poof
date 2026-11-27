@@ -7,6 +7,8 @@ RUN if command -v apt-get >/dev/null 2>&1; then \
         bash \
         ca-certificates \
         curl \
+        tar \
+        gzip \
         python3 \
         sudo && \
       apt-get clean && \
@@ -16,6 +18,8 @@ RUN if command -v apt-get >/dev/null 2>&1; then \
         bash \
         ca-certificates \
         curl \
+        tar \
+        gzip \
         python3 \
         shadow-utils \
         sudo && \
