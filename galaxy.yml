@@ -1,0 +1,29 @@
+---
+namespace: pirafrank
+name: poof
+version: 1.0.0
+readme: README.md
+authors:
+  - Francesco Pira (https://github.com/pirafrank)
+description: Manage userspace GitHub release binaries without root using poof.
+license:
+  - MIT
+license_file: LICENSE
+tags:
+  - tools
+  - userspace
+  - github
+  - binary
+  - package_manager
+  - linux
+  - macos
+dependencies: {}
+repository: https://github.com/pirafrank/ansible-collection-poof
+documentation: https://github.com/pirafrank/ansible-collection-poof#readme
+homepage: https://github.com/pirafrank/poof
+issues: https://github.com/pirafrank/ansible-collection-poof/issues
+build_ignore:
+  - .github
+  - .gitignore
+  - extensions
+  - "*.tar.gz"

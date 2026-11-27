@@ -1,0 +1,32 @@
+---
+- name: Ensure local bin directory exists
+  ansible.builtin.file:
+    path: "{{ poof_local_bin_dir }}"
+    state: directory
+    mode: "0755"
+
+- name: Check if poof is already installed
+  ansible.builtin.stat:
+    path: "{{ poof_executable }}"
+  register: poof_binary_stat
+
+- name: Install poof via official installer script
+  ansible.builtin.shell: |
+    set -euo pipefail
+    curl -fsSL "{{ poof_install_script_url }}" | sh
+  args:
+    executable: /bin/bash
+    creates: "{{ poof_executable }}"
+  environment:
+    GITHUB_TOKEN: "{{ poof_github_token | default(omit, true) }}"
+  when: not poof_binary_stat.stat.exists
+
+- name: Self-update poof if requested
+  ansible.builtin.command: "{{ poof_executable }} update"
+  environment:
+    GITHUB_TOKEN: "{{ poof_github_token | default(omit, true) }}"
+  register: poof_self_update_result
+  changed_when: "'already' not in (poof_self_update_result.stdout | lower)"
+  when:
+    - poof_binary_stat.stat.exists
+    - poof_self_update | bool

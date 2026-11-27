@@ -1,0 +1,15 @@
+---
+- name: Converge
+  hosts: all
+  become: false
+  roles:
+    - role: pirafrank.poof.setup
+      vars:
+        poof_github_token: "{{ lookup('env', 'GITHUB_TOKEN') | default('', true) }}"
+        poof_packages:
+          - "pirafrank/vault-conductor"
+          - "ms-jpq/sad@v0.4.32"
+          - name: "sharkdp/bat"
+            state: latest
+          - name: "BurntSushi/ripgrep"
+            state: absent

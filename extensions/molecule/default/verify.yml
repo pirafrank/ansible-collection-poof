@@ -1,0 +1,88 @@
+---
+- name: Verify poof role and custom module behavior
+  hosts: all
+  become: false
+  vars:
+    poof_bin: "{{ ansible_env.HOME }}/.local/bin/poof"
+    poof_data_bin: "{{ ansible_env.HOME }}/.local/share/poof/bin"
+    gh_token: "{{ lookup('env', 'GITHUB_TOKEN') | default(omit, true) }}"
+
+  tasks:
+    - name: Verify poof binary exists and is executable
+      ansible.builtin.stat:
+        path: "{{ poof_bin }}"
+      register: poof_stat
+      failed_when: not poof_stat.stat.exists or not poof_stat.stat.executable
+
+    - name: Verify PATH block was added to ~/.bashrc
+      ansible.builtin.slurp:
+        src: "{{ ansible_env.HOME }}/.bashrc"
+      register: bashrc_raw
+
+    - name: Assert ~/.bashrc exports poof bin directories
+      ansible.builtin.assert:
+        that:
+          - "'ANSIBLE MANAGED BLOCK - poof PATH' in (bashrc_raw.content | b64decode)"
+          - "poof_data_bin in (bashrc_raw.content | b64decode)"
+
+    - name: Query installed packages via poof list
+      ansible.builtin.command: "{{ poof_bin }} list"
+      register: poof_list_out
+      changed_when: false
+
+    - name: Assert expected packages are installed and absent package is excluded
+      ansible.builtin.assert:
+        that:
+          - "'pirafrank/vault-conductor' in poof_list_out.stdout"
+          - "'ms-jpq/sad' in poof_list_out.stdout"
+          - "'v0.4.32' in poof_list_out.stdout"
+          - "'sharkdp/bat' in poof_list_out.stdout"
+          - "'BurntSushi/ripgrep' not in poof_list_out.stdout"
+
+    - name: Verify check_mode reports changed=false for already installed present package
+      pirafrank.poof.poof:
+        name: ms-jpq/sad@v0.4.32
+        state: present
+        executable: "{{ poof_bin }}"
+        github_token: "{{ gh_token }}"
+      check_mode: true
+      register: check_present_existing
+      failed_when: check_present_existing.changed
+
+    - name: Verify check_mode reports changed=true for uninstalled package
+      pirafrank.poof.poof:
+        name: BurntSushi/ripgrep
+        state: present
+        executable: "{{ poof_bin }}"
+        github_token: "{{ gh_token }}"
+      check_mode: true
+      register: check_present_missing
+      failed_when: not check_present_missing.changed
+
+    - name: Verify check_mode reports changed=true when removing an installed package
+      pirafrank.poof.poof:
+        name: sharkdp/bat
+        state: absent
+        executable: "{{ poof_bin }}"
+        github_token: "{{ gh_token }}"
+      check_mode: true
+      register: check_absent_existing
+      failed_when: not check_absent_existing.changed
+
+    - name: Verify removing an installed package works and is idempotent
+      pirafrank.poof.poof:
+        name: sharkdp/bat
+        state: absent
+        executable: "{{ poof_bin }}"
+        github_token: "{{ gh_token }}"
+      register: remove_bat_first
+      failed_when: not remove_bat_first.changed
+
+    - name: Verify second removal reports changed=false
+      pirafrank.poof.poof:
+        name: sharkdp/bat
+        state: absent
+        executable: "{{ poof_bin }}"
+        github_token: "{{ gh_token }}"
+      register: remove_bat_second
+      failed_when: remove_bat_second.changed

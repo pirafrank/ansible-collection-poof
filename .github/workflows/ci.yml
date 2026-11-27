@@ -1,0 +1,112 @@
+---
+name: Collection CI
+
+on:
+  push:
+    branches:
+      - main
+    tags:
+      - "v*"
+  pull_request:
+    branches:
+      - main
+  workflow_dispatch:
+
+jobs:
+  lint:
+    name: Ansible Lint & Build
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: "pip"
+
+      - name: Install ansible-core and ansible-lint
+        run: |
+          python -m pip install --upgrade pip
+          pip install "ansible-core>=2.16,<2.19" ansible-lint
+
+      - name: Run ansible-lint
+        run: ansible-lint
+
+      - name: Verify collection builds cleanly
+        run: ansible-galaxy collection build
+
+  molecule:
+    name: Molecule (${{ matrix.distro_name }})
+    needs: lint
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - distro_name: Ubuntu 24.04
+            distro: ubuntu2404
+            image: ubuntu:24.04
+          - distro_name: Debian 12
+            distro: debian12
+            image: debian:bookworm-slim
+          - distro_name: Fedora 41
+            distro: fedora41
+            image: fedora:41
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: "pip"
+
+      - name: Install Ansible, Molecule, and Docker driver
+        run: |
+          python -m pip install --upgrade pip
+          pip install "ansible-core>=2.16,<2.19" "molecule>=24.2" "molecule-plugins[docker]"
+
+      - name: Build and install collection locally for Molecule
+        run: |
+          ansible-galaxy collection build
+          ansible-galaxy collection install pirafrank-poof-*.tar.gz
+
+      - name: Run Molecule test suite
+        working-directory: extensions
+        env:
+          MOLECULE_DISTRO: ${{ matrix.distro }}
+          MOLECULE_IMAGE: ${{ matrix.image }}
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          PY_COLORS: "1"
+          ANSIBLE_FORCE_COLOR: "1"
+        run: molecule test
+
+  publish:
+    name: Publish to Ansible Galaxy
+    needs: molecule
+    if: startsWith(github.ref, 'refs/tags/v')
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install ansible-core
+        run: pip install "ansible-core>=2.16,<2.19"
+
+      - name: Build and publish collection
+        env:
+          ANSIBLE_GALAXY_API_KEY: ${{ secrets.ANSIBLE_GALAXY_API_KEY }}
+        run: |
+          ansible-galaxy collection build
+          ansible-galaxy collection publish pirafrank-poof-*.tar.gz --api-key "$ANSIBLE_GALAXY_API_KEY"

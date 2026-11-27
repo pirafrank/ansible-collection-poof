@@ -1,0 +1,22 @@
+---
+galaxy_info:
+  role_name: setup
+  author: pirafrank
+  description: Install poof and manage userspace GitHub release binaries without root
+  license: MIT
+  min_ansible_version: "2.15"
+  platforms:
+    - name: Ubuntu
+      versions:
+        - all
+    - name: Debian
+      versions:
+        - all
+    - name: Fedora
+      versions:
+        - all
+    - name: MacOSX
+      versions:
+        - all
+
+dependencies: []

@@ -1,0 +1,32 @@
+---
+- name: Check which shell profile files exist
+  ansible.builtin.stat:
+    path: "{{ item }}"
+  loop: "{{ poof_shell_profiles }}"
+  register: poof_profile_stats
+
+- name: Ensure ~/.bashrc exists if no shell profiles were found
+  ansible.builtin.file:
+    path: "{{ ansible_env.HOME }}/.bashrc"
+    state: touch
+    mode: "0644"
+    modification_time: preserve
+    access_time: preserve
+  when: (poof_profile_stats.results | selectattr('stat.exists', 'equalto', true) | list | length) == 0
+
+- name: Re-evaluate shell profile files
+  ansible.builtin.stat:
+    path: "{{ item }}"
+  loop: "{{ poof_shell_profiles }}"
+  register: poof_profile_stats_final
+
+- name: Add poof bin directories to existing shell profiles
+  ansible.builtin.blockinfile:
+    path: "{{ item.item }}"
+    marker: "# {mark} ANSIBLE MANAGED BLOCK - poof PATH"
+    block: |
+      export PATH="{{ poof_data_bin_dir }}:{{ poof_local_bin_dir }}:$PATH"
+  loop: "{{ poof_profile_stats_final.results }}"
+  loop_control:
+    label: "{{ item.item }}"
+  when: item.stat.exists

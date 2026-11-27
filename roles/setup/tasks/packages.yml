@@ -1,0 +1,10 @@
+---
+- name: Install, upgrade, or remove userspace packages with poof
+  pirafrank.poof.poof:
+    name: "{{ item.name if item is mapping else item }}"
+    state: "{{ item.state | default(poof_default_state) if item is mapping else poof_default_state }}"
+    executable: "{{ poof_executable }}"
+    github_token: "{{ poof_github_token | default(omit, true) }}"
+  loop: "{{ poof_packages }}"
+  loop_control:
+    label: "{{ item.name if item is mapping else item }}"
