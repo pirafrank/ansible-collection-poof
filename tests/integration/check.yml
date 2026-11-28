@@ -1,0 +1,47 @@
+---
+- name: Verify fresh-host check mode
+  hosts: localhost
+  connection: local
+  gather_facts: true
+  tasks:
+    - name: Require command-line check mode
+      ansible.builtin.assert:
+        that: ansible_check_mode
+
+    - name: Create temporary test root
+      ansible.builtin.tempfile:
+        state: directory
+        prefix: poof-check-
+      check_mode: false
+      register: test_directory
+
+    - name: Check bootstrap predictions
+      block:
+        - name: Run role with missing executable
+          ansible.builtin.include_role:
+            name: pirafrank.poof.setup
+          vars:
+            poof_executable: "{{ test_directory.path }}/missing bin/poof"
+            poof_configure_path: false
+            poof_packages:
+              - owner/repo
+              - name: owner/absent
+                state: absent
+
+        - name: Assert package state predictions
+          ansible.builtin.assert:
+            that:
+              - poof_package_predictions.results[0].changed
+              - not poof_package_predictions.results[1].changed
+
+        - name: Verify no binary was installed
+          ansible.builtin.stat:
+            path: "{{ test_directory.path }}/missing bin/poof"
+          register: test_binary
+          failed_when: test_binary.stat.exists
+      always:
+        - name: Remove test root
+          ansible.builtin.file:
+            path: "{{ test_directory.path }}"
+            state: absent
+          check_mode: false

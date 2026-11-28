@@ -1,4 +1,21 @@
 ---
+- name: Check package manager availability
+  ansible.builtin.stat:
+    path: "{{ poof_executable }}"
+  register: poof_package_manager
+
+- name: Predict package states before bootstrap in check mode
+  ansible.builtin.debug:
+    msg: >-
+      Would ensure {{ item.name if item is mapping else item }} is
+      {{ item.state | default(poof_default_state) if item is mapping else poof_default_state }}
+  loop: "{{ poof_packages }}"
+  changed_when: (item.state | default(poof_default_state) if item is mapping else poof_default_state) != 'absent'
+  when:
+    - ansible_check_mode
+    - not poof_package_manager.stat.exists
+  register: poof_package_predictions
+
 - name: Install, upgrade, or remove userspace packages with poof
   pirafrank.poof.poof:
     name: "{{ item.name if item is mapping else item }}"
@@ -6,5 +23,7 @@
     executable: "{{ poof_executable }}"
     github_token: "{{ poof_github_token | default(omit, true) }}"
   loop: "{{ poof_packages }}"
+  when: not ansible_check_mode or poof_package_manager.stat.exists
   loop_control:
     label: "{{ item.name if item is mapping else item }}"
+  register: poof_package_results

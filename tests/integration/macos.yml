@@ -1,0 +1,106 @@
+---
+- name: Verify native macOS userspace installation
+  hosts: localhost
+  connection: local
+  gather_facts: true
+  vars:
+    test_package: sharkdp/bat@v0.25.0
+  tasks:
+    - name: Require native macOS
+      ansible.builtin.assert:
+        that: ansible_facts.system == 'Darwin'
+
+    - name: Create isolated test directory
+      ansible.builtin.tempfile:
+        state: directory
+        prefix: poof-macos-
+      register: test_directory
+
+    - name: Exercise native role
+      block:
+        - name: Create isolated zsh profile
+          ansible.builtin.copy:
+            dest: "{{ test_directory.path }}/profile with spaces"
+            content: "# Test profile\n"
+            mode: "0600"
+
+        - name: Bootstrap and install pinned package
+          ansible.builtin.include_role:
+            name: pirafrank.poof.setup
+          vars:
+            poof_local_bin_dir: "{{ test_directory.path }}/custom bin"
+            poof_executable: "{{ test_directory.path }}/custom bin/poof"
+            poof_shell_profiles:
+              - "{{ test_directory.path }}/profile with spaces"
+            poof_packages:
+              - "{{ test_package }}"
+
+        - name: Repeat role to verify idempotency
+          ansible.builtin.include_role:
+            name: pirafrank.poof.setup
+          vars:
+            poof_local_bin_dir: "{{ test_directory.path }}/custom bin"
+            poof_executable: "{{ test_directory.path }}/custom bin/poof"
+            poof_shell_profiles:
+              - "{{ test_directory.path }}/profile with spaces"
+            poof_packages:
+              - "{{ test_package }}"
+
+        - name: Assert packages are unchanged
+          ansible.builtin.assert:
+            that: not poof_package_results.changed
+
+        - name: Verify profile uses native data directory
+          ansible.builtin.slurp:
+            src: "{{ test_directory.path }}/profile with spaces"
+          register: test_profile
+
+        - name: Assert macOS PATH configuration
+          ansible.builtin.assert:
+            that: "'/Library/Application Support/poof/bin' in (test_profile.content | b64decode)"
+
+        - name: Check pinned installation without mutation
+          pirafrank.poof.poof:
+            name: "{{ test_package }}"
+            executable: "{{ test_directory.path }}/custom bin/poof"
+          check_mode: true
+          register: test_check
+          failed_when: test_check.changed
+
+        - name: Install latest release
+          pirafrank.poof.poof:
+            name: sharkdp/bat
+            state: latest
+            executable: "{{ test_directory.path }}/custom bin/poof"
+            github_token: "{{ lookup('env', 'GITHUB_TOKEN') | default(omit, true) }}"
+
+        - name: Check latest release is unchanged
+          pirafrank.poof.poof:
+            name: sharkdp/bat
+            state: latest
+            executable: "{{ test_directory.path }}/custom bin/poof"
+            github_token: "{{ lookup('env', 'GITHUB_TOKEN') | default(omit, true) }}"
+          check_mode: true
+          register: test_latest
+          failed_when: test_latest.changed
+
+        - name: Remove all package versions
+          pirafrank.poof.poof:
+            name: sharkdp/bat
+            state: absent
+            executable: "{{ test_directory.path }}/custom bin/poof"
+          register: test_remove
+          failed_when: not test_remove.changed
+
+        - name: Verify removal is idempotent
+          pirafrank.poof.poof:
+            name: sharkdp/bat
+            state: absent
+            executable: "{{ test_directory.path }}/custom bin/poof"
+          register: test_remove_again
+          failed_when: test_remove_again.changed
+      always:
+        - name: Remove test directory
+          ansible.builtin.file:
+            path: "{{ test_directory.path }}"
+            state: absent

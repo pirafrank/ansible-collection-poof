@@ -53,6 +53,7 @@
         dest: "{{ poof_executable }}"
         remote_src: true
         mode: "0755"
+      register: poof_binary_copy
   always:
     - name: Remove temporary installer home
       ansible.builtin.file:

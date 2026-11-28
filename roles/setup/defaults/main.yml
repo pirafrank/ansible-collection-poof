@@ -1,9 +1,9 @@
 ---
 # Installation paths (userspace, no root required)
-poof_local_bin_dir: "{{ ansible_env.HOME }}/.local/bin"
+poof_local_bin_dir: "{{ ansible_facts.env.HOME }}/.local/bin"
 poof_data_bin_dir: >-
-  {{ (ansible_env.HOME ~ '/Library/Application Support' if ansible_system == 'Darwin'
-      else ansible_env.XDG_DATA_HOME | default(ansible_env.HOME ~ '/.local/share', true)) ~ '/poof/bin' }}
+  {{ (ansible_facts.env.HOME ~ '/Library/Application Support' if ansible_facts.system == 'Darwin'
+      else ansible_facts.env.XDG_DATA_HOME | default(ansible_facts.env.HOME ~ '/.local/share', true)) ~ '/poof/bin' }}
 poof_executable: "{{ poof_local_bin_dir }}/poof"
 poof_install_script_url: "https://raw.githubusercontent.com/pirafrank/poof/main/install.sh"
 
@@ -13,8 +13,8 @@ poof_self_update: false
 # Shell PATH management
 poof_configure_path: true
 poof_shell_profiles:
-  - "{{ ansible_env.HOME }}/.bashrc"
-  - "{{ ansible_env.HOME }}/.zshrc"
+  - "{{ ansible_facts.env.HOME }}/.bashrc"
+  - "{{ ansible_facts.env.HOME }}/.zshrc"
 
 # Optional GitHub token to prevent API rate-limiting (60 req/hr unauthenticated)
 poof_github_token: "{{ lookup('env', 'GITHUB_TOKEN') | default('', true) }}"

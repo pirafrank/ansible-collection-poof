@@ -1,0 +1,52 @@
+---
+- name: Verify bootstrap and fresh-host check mode
+  hosts: localhost
+  connection: local
+  gather_facts: true
+  tasks:
+    - name: Create isolated test directory
+      ansible.builtin.tempfile:
+        state: directory
+        prefix: poof-role-test-
+      register: test_directory
+
+    - name: Exercise installer
+      block:
+        - name: Create installer fixture
+          ansible.builtin.copy:
+            dest: "{{ test_directory.path }}/install.sh"
+            mode: "0600"
+            content: |
+              #!/bin/sh
+              set -eu
+              mkdir -p "$HOME/.local/bin"
+              printf '#!/bin/sh\necho fixture-poof\n' > "$HOME/.local/bin/poof"
+              chmod +x "$HOME/.local/bin/poof"
+
+        - name: Install fixture into custom path
+          ansible.builtin.include_role:
+            name: pirafrank.poof.setup
+          vars:
+            poof_executable: "{{ test_directory.path }}/custom bin/poof"
+            poof_install_script_url: "file://{{ test_directory.path }}/install.sh"
+            poof_configure_path: false
+            poof_packages: []
+
+        - name: Repeat explicit self-update
+          ansible.builtin.include_role:
+            name: pirafrank.poof.setup
+          vars:
+            poof_executable: "{{ test_directory.path }}/custom bin/poof"
+            poof_install_script_url: "file://{{ test_directory.path }}/install.sh"
+            poof_self_update: true
+            poof_configure_path: false
+            poof_packages: []
+
+        - name: Assert self-update is idempotent
+          ansible.builtin.assert:
+            that: not poof_binary_copy.changed
+      always:
+        - name: Remove test directory
+          ansible.builtin.file:
+            path: "{{ test_directory.path }}"
+            state: absent

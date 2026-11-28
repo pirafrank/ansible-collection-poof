@@ -1,3 +1,5 @@
+# Copyright (c) 2026 Francesco Pira
+# GNU General Public License v3.0+ (see LICENSE)
 """Regression tests for poof state decisions and noninteractive CLI arguments."""
 import importlib.util
 import io

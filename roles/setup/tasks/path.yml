@@ -7,7 +7,7 @@
 
 - name: Ensure ~/.bashrc exists if no shell profiles were found
   ansible.builtin.file:
-    path: "{{ ansible_env.HOME }}/.bashrc"
+    path: "{{ ansible_facts.env.HOME }}/.bashrc"
     state: touch
     mode: "0644"
     modification_time: preserve
@@ -19,7 +19,7 @@
     path: "{{ item }}"
   loop: >-
     {{ poof_shell_profiles if (poof_profile_stats.results | selectattr('stat.exists', 'equalto', true) | list | length) > 0
-       else (poof_shell_profiles + [ansible_env.HOME ~ '/.bashrc']) | unique }}
+       else (poof_shell_profiles + [ansible_facts.env.HOME ~ '/.bashrc']) | unique }}
   register: poof_profile_stats_final
 
 - name: Add poof bin directories to existing shell profiles

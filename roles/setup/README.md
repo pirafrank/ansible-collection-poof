@@ -61,3 +61,9 @@ The installer runs in a temporary home, then copies the binary to
 `poof_self_update: true`, the installer is rerun and a change is reported only
 when the resulting binary differs. In check mode a requested self-update is
 conservatively reported as changed without downloading a binary.
+
+Requires Ansible Core 2.18.0 or later. CI checks 2.18.0 and the 2.22 series,
+with native macOS 15 and Linux integration coverage. Before bootstrap in
+check mode, package installation is predicted as changed and absence as
+unchanged without invoking the missing executable. Once poof exists, the module
+checks actual installed state. License: GPL-3.0-or-later.

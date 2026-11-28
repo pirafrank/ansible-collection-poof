@@ -3,8 +3,8 @@
   hosts: all
   become: false
   vars:
-    poof_bin: "{{ ansible_env.HOME }}/.local/bin/poof"
-    poof_data_bin: "{{ ansible_env.HOME }}/.local/share/poof/bin"
+    poof_bin: "{{ ansible_facts.env.HOME }}/.local/bin/poof"
+    poof_data_bin: "{{ ansible_facts.env.HOME }}/.local/share/poof/bin"
     gh_token: "{{ lookup('env', 'GITHUB_TOKEN') | default(omit, true) }}"
 
   tasks:
@@ -16,7 +16,7 @@
 
     - name: Verify PATH block was added to ~/.bashrc
       ansible.builtin.slurp:
-        src: "{{ ansible_env.HOME }}/.bashrc"
+        src: "{{ ansible_facts.env.HOME }}/.bashrc"
       register: bashrc_raw
 
     - name: Assert ~/.bashrc exports poof bin directories
